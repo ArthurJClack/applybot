@@ -603,7 +603,7 @@
   }
 
   function maybeAutoSubmit() {
-    if (!autoSubmit || cancelled || countdown || done) return;
+    if (!autoSubmit || cancelled || countdown || done || needsSignIn()) return;   // never press "Sign in" for you
     const btn = submitButton();
     if (!btn || unresolved.length || captchaShowing()) return;
     countdownLeft = 5;
@@ -696,10 +696,21 @@
   send({ type: "isQueue" }).then((r) => { if (r && r.queue) queueTab = true; }).catch(() => {});
   const DEAD_RE = /no longer (accepting|available|open)|job (is )?not found|position has been filled|page (you.re looking for|not found)|\b404\b.{0,40}(not found|error)|(not found|error).{0,40}\b404\b/i;
   let lastSig = "", stableSince = Date.now(), stuckSent = false;
-  const pageStart = Date.now();
+  let pageStart = Date.now();
+  let signInNoted = false;
+  // a visible password box (or an obvious sign-in / create-account screen) means the site wants you first
+  function needsSignIn() {
+    const pw = [...document.querySelectorAll('input[type="password"]')].some((i) => i.offsetParent !== null);
+    if (pw) return true;
+    const t = document.body ? document.body.innerText.slice(0, 2500) : "";
+    return !fields.size && /\b(sign in|log in|create account|verify your email|enter (the )?code)\b/i.test(t);
+  }
   function checkStuck() {
     if (!queueTab) { send({ type: "isQueue" }).then((r) => { if (r && r.queue) queueTab = true; }).catch(() => {}); return; }
     if (stuckSent || done) return;
+    // Sign-in / create-account pages (Workday, Microsoft, Amazon, iCIMS...): that's you, never skip from here.
+    // The clock restarts once you're through, so the form after it gets its full time.
+    if (needsSignIn()) { pageStart = Date.now(); stableSince = Date.now(); if (!signInNoted) { signInNoted = true; draw("Sign in or create your account here - ApplyBot waits, then fills the application.", "warn"); }; return; }
     const sig = unresolved.join(",") + "|" + Object.keys(filled).length;
     if (sig !== lastSig) { lastSig = sig; stableSince = Date.now(); }
     const idle = Date.now() - stableSince;
