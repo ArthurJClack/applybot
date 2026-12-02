@@ -195,13 +195,13 @@ class LiveBridge:
                     todo.append(f)
             if not todo:
                 return
-            if self._llm is None:
-                from applybot.llm import LLM
+            if self._llm is None or not self._llm.available or self._llm.cfg != cfg["ai"]:
+                from applybot.llm import LLM   # re-read each time it's off, so switching AI on needs no restart
                 self._llm = LLM(cfg["ai"])
-            for f in todo:
-                self._ai_cache[(scope, f.question)] = None   # asked once, even if the AI comes back empty
             if not self._llm.available:
                 return
+            for f in todo:
+                self._ai_cache[(scope, f.question)] = None   # asked once, even if the AI comes back empty
             got = ai_answers(todo, profile, job or {}, self._llm)
             for f in todo:
                 if got.get(f.key):
