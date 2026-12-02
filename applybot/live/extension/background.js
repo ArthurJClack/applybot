@@ -131,7 +131,10 @@ async function watchdog() {
     const tab = await api.tabs.get(queueTab).catch(() => null);
     if (!tab || tab.status !== "complete") { offSince = 0; return; }
     const onJobSite = JOB_TABS.some((p) => new RegExp("^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$").test(tab.url || ""));
-    if (onJobSite) { offSince = 0; return; }
+    // sign-in pages the account sites send you to (Microsoft, Amazon, Google, Okta...) - you're mid-application
+    const signingIn = /(^|\.)(login\.live\.com|login\.microsoftonline\.com|account\.microsoft\.com|amazon\.com|amazon\.jobs|accounts\.google\.com|okta\.com|auth0\.com|myworkday\.com|myworkdaysite\.com)$/i
+      .test((() => { try { return new URL(tab.url).hostname; } catch (e) { return ""; } })());
+    if (onJobSite || signingIn) { offSince = 0; return; }
     if (!offSince) { offSince = Date.now(); return; }
     if (Date.now() - offSince < 30000) return;
     offSince = 0;
