@@ -698,6 +698,7 @@
   let lastSig = "", stableSince = Date.now(), stuckSent = false;
   let pageStart = Date.now();
   let signInNoted = false;
+  const ACCOUNT_SITE = /myworkdayjobs\.com|myworkdaysite\.com|amazon\.jobs|careers\.microsoft\.com|icims\.com|taleo\.net|oraclecloud\.com|successfactors|jibeapply|ultipro/i;
   // a visible password box (or an obvious sign-in / create-account screen) means the site wants you first
   function needsSignIn() {
     const pw = [...document.querySelectorAll('input[type="password"]')].some((i) => i.offsetParent !== null);
@@ -719,6 +720,8 @@
       DEAD_RE.test(document.body ? document.body.innerText.slice(0, 3000) : ""));
     let reason = "";
     if (dead && Date.now() - pageStart > 15000) reason = "posting looks closed";
+    // account sites: the posting page needs you to click Apply (and sign in) first - wait for that, don't skip
+    else if (!fields.size && ACCOUNT_SITE.test(location.hostname)) { if (!signInNoted) { signInNoted = true; draw("Click Apply (and sign in if asked) - ApplyBot fills each page after that.", "warn"); } return; }
     else if (!fields.size && Date.now() - pageStart > 25000) reason = "no application form on this page";
     else if (unresolved.length && (idle > 90000 || Date.now() - pageStart > 240000)) {   // or 4 min on one form, period
       const labels = unresolved.map((k) => (fields.get(k) || {}).label).filter(Boolean).slice(0, 4);
