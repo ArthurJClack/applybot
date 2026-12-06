@@ -30,16 +30,28 @@ def register(tool: Callable, context: Callable[[], tuple]) -> None:
         return b
 
     @tool
-    def live_start() -> dict:
+    def live_start(launch_firefox: bool = False) -> dict:
         """Start live apply: forms are filled inside the user's OWN browser (their saved logins and sessions keep
         working) through the ApplyBot Live extension. Returns the extension folder and whether the extension has
-        connected yet. Safe to call again."""
+        connected yet. Safe to call again. launch_firefox=True relaunches Firefox with the extension when it isn't
+        connected (closes Firefox first); a queue saved before a restart is resumed."""
         b = _up()
         import time
-        resumed = None
-        if b.queue and not b.pages and time.time() - b.last_seen > 30:   # restored queue, nothing open: start it
+        resumed = launched = None
+        connected = time.time() - b.last_seen < 30
+        if not connected and launch_firefox:
+            # Firefox isn't running ApplyBot: relaunch it with the extension (tools/start_firefox.ps1 closes
+            # Firefox and reopens it on your normal profile with ApplyBot loaded). Windows only.
+            import os, subprocess, sys
+            script = EXTENSION_DIR.parents[2] / "tools" / "start_firefox.ps1"
+            if sys.platform == "win32" and script.exists():
+                subprocess.Popen(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0), cwd=str(script.parent.parent))
+                launched = str(script)
+                time.sleep(20)
+        if b.queue and not b.pages:   # restored queue, nothing open: start it
             resumed = b.open_jobs(list(b.queue))
-        return {"resumed": resumed, "listening": f"127.0.0.1:{b.port}", "extension_folder": str(EXTENSION_DIR),
+        return {"resumed": resumed, "launched_firefox": launched, "listening": f"127.0.0.1:{b.port}", "extension_folder": str(EXTENSION_DIR),
                 "extension_connected": time.time() - b.last_seen < 30,
                 "install": "Firefox: open about:debugging#/runtime/this-firefox -> Load Temporary Add-on -> pick "
                            "manifest.json in extension_folder. It stays until Firefox restarts."}
