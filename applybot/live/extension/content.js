@@ -628,6 +628,14 @@
   async function report() {
     const list = scan();
     unresolved = list.filter((f) => f.required && !f.value).map((f) => f.key);
+    // Ashby splits one "select all that apply" question into one-box groups with the same label: any tick answers it
+    const groups = {};
+    for (const f of list) if (f.kind === "checkbox_group" && f.label) (groups[f.label] = groups[f.label] || []).push(f);
+    for (const fs of Object.values(groups)) {
+      if (fs.length < 2) continue;
+      const drop = new Set(fs.some((f) => f.value) ? fs.map((f) => f.key) : fs.slice(1).map((f) => f.key));
+      unresolved = unresolved.filter((k) => !drop.has(k));
+    }
     mark();
     draw();
     const snap = JSON.stringify(list.map((f) => [f.key, f.value]));

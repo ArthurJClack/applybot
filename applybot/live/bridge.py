@@ -300,8 +300,20 @@ class LiveBridge:
                 for f in page["fields"]:
                     if f["key"] in values:
                         f["value"] = values[f["key"]]
-                page["unresolved"] = [f["key"] for f in page["fields"]
-                                      if f.get("required") and not f.get("value") and f.get("kind") != "password"]
+                unresolved = [f["key"] for f in page["fields"]
+                              if f.get("required") and not f.get("value") and f.get("kind") != "password"]
+                # Ashby's one-box checkbox groups sharing a label are one question: answered when any box is ticked
+                groups: dict[str, list[dict]] = {}
+                for f in page["fields"]:
+                    if f.get("kind") == "checkbox_group" and f.get("label"):
+                        groups.setdefault(f["label"], []).append(f)
+                for fs in groups.values():
+                    if len(fs) < 2:
+                        continue
+                    keys = [f["key"] for f in fs]
+                    drop = set(keys) if any(f.get("value") for f in fs) else set(keys[1:])
+                    unresolved = [k for k in unresolved if k not in drop]
+                page["unresolved"] = unresolved
         return {"ok": True}
 
     def take_commands(self, tab: str) -> dict:
