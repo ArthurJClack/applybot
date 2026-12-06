@@ -36,7 +36,10 @@ def register(tool: Callable, context: Callable[[], tuple]) -> None:
         connected yet. Safe to call again."""
         b = _up()
         import time
-        return {"listening": f"127.0.0.1:{b.port}", "extension_folder": str(EXTENSION_DIR),
+        resumed = None
+        if b.queue and not b.pages and time.time() - b.last_seen > 30:   # restored queue, nothing open: start it
+            resumed = b.open_jobs(list(b.queue))
+        return {"resumed": resumed, "listening": f"127.0.0.1:{b.port}", "extension_folder": str(EXTENSION_DIR),
                 "extension_connected": time.time() - b.last_seen < 30,
                 "install": "Firefox: open about:debugging#/runtime/this-firefox -> Load Temporary Add-on -> pick "
                            "manifest.json in extension_folder. It stays until Firefox restarts."}

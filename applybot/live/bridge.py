@@ -341,11 +341,36 @@ class LiveBridge:
             self._note(f"applied{' to ' + job_id if job_id else ''}; learned {len(learned)} answer(s)")
         return {"applied": job_id, "learned": learned, "next": self.next_url()}
 
+    # The queue survives a restart of the Claude app: it's kept in output/live_queue.json.
+    def _queue_path(self) -> Path:
+        cfg, _, _ = self._context()
+        return cfg.path("apply", "output_dir") / "live_queue.json"
+
+    def _save_queue(self) -> None:
+        try:
+            p = self._queue_path()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(self.queue), encoding="utf-8")
+        except Exception:
+            pass
+
+    def restore_queue(self) -> int:
+        """Pick the saved queue back up (after the app restarted). Returns how many jobs it holds."""
+        try:
+            saved = json.loads(self._queue_path().read_text(encoding="utf-8"))
+        except Exception:
+            return 0
+        with self.lock:
+            if not self.queue and isinstance(saved, list):
+                self.queue = [str(j) for j in saved]
+        return len(self.queue)
+
     def next_url(self) -> str | None:
         with self.lock:
             if not self.queue:
                 return None
             job_id = self.queue.pop(0)
+            self._save_queue()
         _, _, db = self._context()
         job = db.get_job(job_id)
         if not job or job.get("status") == "applied":  # gone, or already sent from another tab
@@ -367,6 +392,7 @@ class LiveBridge:
         """Queue jobs and open the first one in the default browser."""
         with self.lock:
             self.queue = list(job_ids)
+            self._save_queue()
         url = self.next_url()
         if url:
             self._open(url)
@@ -379,6 +405,7 @@ class LiveBridge:
         with self.lock:
             rest = [j for j in self.queue if j not in new]
             self.queue = new + rest if front else rest + [j for j in new if j not in rest]
+            self._save_queue()
             idle = not self.pages
         if idle:
             return self.open_jobs(list(self.queue))
@@ -590,6 +617,8 @@ class LiveBridge:
         self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True, name="applybot-live").start()
+        if self.restore_queue():
+            self._note(f"picked the queue back up: {len(self.queue)} job(s)")
         return self.port
 
     def stop(self):
