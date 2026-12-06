@@ -313,6 +313,9 @@
     }
     if (f.kind === "combobox") {
       if (await pickCombobox(el, value)) return true;
+      // school search boxes (Greenhouse) only find "University of Washington" when typed without the campus
+      if (/^university of washington\b/i.test(clean(value)) && norm(value) !== "university of washington"
+          && await pickCombobox(el, "University of Washington")) return true;
       // "How did you hear about us?" lists differ everywhere: fall back to the closest honest choice
       if (HEARD_RE.test(f.label || "")) {
         for (const alt of HEARD_ALTS) if (await pickCombobox(el, alt)) return true;
