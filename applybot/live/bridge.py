@@ -70,6 +70,10 @@ def open_in_new_window(url: str) -> bool:
     return webbrowser.open_new(url)
 
 
+HEARD_ALTS = ("Online job board", "Job board", "Job Board / Website", "Company Website", "Careers website",
+              "Careers page", "Website", "Internet search", "Google", "Other")
+
+
 class LiveBridge:
     """State shared by the HTTP handler (the extension) and the MCP tools (Claude)."""
 
@@ -255,7 +259,17 @@ class LiveBridge:
                 continue
             value = r.value
             if value and f.options and f.kind in ("select", "radio", "checkbox_group"):
-                value = choose_option(value, f.options)
+                picked = choose_option(value, f.options)
+                # "how did you hear" lists differ everywhere: fall back to the closest honest choice
+                if not picked and r.category == "logistics.how_did_you_hear":
+                    for alt in HEARD_ALTS:
+                        picked = choose_option(alt, f.options)
+                        if picked:
+                            break
+                # a phone field that is really the country-code dropdown next to the number
+                if not picked and r.category == "phone":
+                    picked = next((o for o in f.options if re.search(r"united states|\+1\b|^us\b", o, re.I)), None)
+                value = picked
             if value:
                 fill.append({"key": f.key, "value": value, "source": r.source})
             elif f.required:
