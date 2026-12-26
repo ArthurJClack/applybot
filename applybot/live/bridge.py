@@ -112,6 +112,10 @@ class LiveBridge:
                 if self.expected and any(r[0] == self.expected for r in rows):
                     row = (self.expected,)
                     break
+                # same job number stored twice (two sources): they're one posting, any copy will do
+                if rows and len(tok) >= 7:
+                    row = rows[0]
+                    break
         if row:
             return db.get_job(row[0])
         if self.expected:
