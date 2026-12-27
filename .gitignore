@@ -18,3 +18,4 @@ dist/
 /profile*.txt
 !applybot/templates/*.txt
 applybot/live/signed/
+.firefox_background/

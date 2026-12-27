@@ -92,6 +92,9 @@ class LiveBridge:
         self.port = DEFAULT_PORT
         self.auto_submit: bool | None = None    # None = use config live.auto_submit
         self.ext_reload = False                 # ask the Firefox extension to reload itself (picks up new code)
+        self.background = False                 # jobs run in ApplyBot's own hidden Firefox, not your window
+        self.pending_open: str | None = None    # background mode: the next page for the hidden Firefox to open
+        self.bg_seen = 0.0                      # when the hidden Firefox last checked in
 
     # ---- helpers -------------------------------------------------------------------------------------------
     def _note(self, msg: str):
@@ -425,8 +428,17 @@ class LiveBridge:
             self._save_queue()
         url = self.next_url()
         if url:
-            self._open(url)
+            self.open_page(url)
         return {"opened": url, "queued": len(self.queue)}
+
+    def open_page(self, url: str):
+        """Background mode: hand the page to ApplyBot's hidden Firefox (it asks every few seconds). Otherwise open
+        a new window in your Firefox."""
+        if self.background:
+            with self.lock:
+                self.pending_open = url
+        else:
+            self._open(url)
 
     def add_jobs(self, job_ids: list[str], front: bool = False) -> dict:
         """Add jobs to the running queue (no new window): at the end, or next in line with front=True.
@@ -614,7 +626,14 @@ class LiveBridge:
                     if q.get("ext"):  # the extension's background page checking in
                         with bridge.lock:
                             reload, bridge.ext_reload = bridge.ext_reload, False
-                    return self._json({"ok": True, "app": "applybot-live", "queued": len(bridge.queue), "reload": reload})
+                    opening = None
+                    if q.get("ext") and q.get("bg"):
+                        bridge.bg_seen = time.time()
+                    if q.get("ext") and q.get("bg") and bridge.background:   # only the hidden Firefox opens queue pages
+                        with bridge.lock:
+                            opening, bridge.pending_open = bridge.pending_open, None
+                    return self._json({"ok": True, "app": "applybot-live", "queued": len(bridge.queue), "reload": reload,
+                                       "open": opening, "background": bridge.background})
                 if u.path == "/live/commands":
                     return self._json(bridge.take_commands(q.get("tab", ["0"])[0]))
                 m = re.fullmatch(r"/live/file/([0-9a-f]+)/(\w+)", u.path)

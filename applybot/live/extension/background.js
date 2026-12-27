@@ -74,14 +74,36 @@ api.browserAction.onClicked.addListener((tab) => {
 
 // Self-reload: ApplyBot can ask the extension to reload (new code after a git pull) - no about:debugging trip.
 const JOB_TABS = (api.runtime.getManifest().content_scripts || [])[0]?.matches || [];
+// Background mode: ApplyBot's own hidden Firefox (started by tools/start_firefox_background.ps1, which opens
+// /live/?bg=1) works the queue by itself, so your own Firefox window is free and your screen can be locked.
+async function isBackground() {
+  const got = await api.storage.local.get("bg");
+  if (got.bg) return true;
+  const tabs = await api.tabs.query({}).catch(() => []);
+  if (tabs.some((t) => /127\.0\.0\.1:\d+\/live\/\?bg=1/.test(t.url || ""))) {
+    await api.storage.local.set({ bg: true });
+    return true;
+  }
+  return false;
+}
+async function openQueued(url) {
+  const { queueTab } = await api.storage.local.get("queueTab");
+  const alive = queueTab != null && await api.tabs.get(queueTab).then(() => true, () => false);
+  if (alive) return api.tabs.update(queueTab, { url });
+  const t = await api.tabs.create({ url, active: true });
+  await api.storage.local.set({ queueTab: t.id });
+}
 async function checkIn() {
   try {
-    const res = await fetch((await base()) + "/live/ping?ext=1");
+    const bg = await isBackground();
+    const res = await fetch((await base()) + "/live/ping?ext=1" + (bg ? "&bg=1" : ""));
     const j = await res.json();
     if (j.reload) {
       await api.storage.local.set({ reloadTabs: true });
       api.runtime.reload();
+      return;
     }
+    if (bg && j.open) await openQueued(j.open);
   } catch (e) { /* bridge not running - fine */ }
 }
 setInterval(checkIn, 4000);

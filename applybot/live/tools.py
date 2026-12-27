@@ -30,29 +30,42 @@ def register(tool: Callable, context: Callable[[], tuple]) -> None:
         return b
 
     @tool
-    def live_start(launch_firefox: bool = False) -> dict:
-        """Start live apply: forms are filled inside the user's OWN browser (their saved logins and sessions keep
-        working) through the ApplyBot Live extension. Returns the extension folder and whether the extension has
-        connected yet. Safe to call again. launch_firefox=True relaunches Firefox with the extension when it isn't
-        connected (closes Firefox first); a queue saved before a restart is resumed."""
+    def live_start(launch_firefox: bool = False, background: bool = False) -> dict:
+        """Start live apply: forms are filled in Firefox through the ApplyBot Live extension. Returns whether the
+        extension has connected. Safe to call again; a queue saved before a restart is resumed.
+        background=True runs the queue in ApplyBot's OWN hidden (headless) Firefox with its own profile: your
+        Firefox window and screen are left alone and it keeps going while the PC is locked. Only for sites that
+        need no sign-in (Greenhouse, Lever, Ashby, Workable); account sites still need your own Firefox.
+        launch_firefox=True (normal mode) relaunches your Firefox with the extension when it isn't connected."""
         b = _up()
-        import time
+        import os, subprocess, sys, time
         resumed = launched = None
-        connected = time.time() - b.last_seen < 30
-        if not connected and launch_firefox:
-            # Firefox isn't running ApplyBot: relaunch it with the extension (tools/start_firefox.ps1 closes
-            # Firefox and reopens it on your normal profile with ApplyBot loaded). Windows only.
-            import os, subprocess, sys
-            script = EXTENSION_DIR.parents[2] / "tools" / "start_firefox.ps1"
+        tools_dir = EXTENSION_DIR.parents[2] / "tools"
+
+        def run(script):
             if sys.platform == "win32" and script.exists():
                 subprocess.Popen(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-                                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0), cwd=str(script.parent.parent))
-                launched = str(script)
-                time.sleep(20)
-        if b.queue and not b.pages:   # restored queue, nothing open: start it
+                                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0), cwd=str(tools_dir.parent))
+                return str(script)
+            return None
+
+        b.background = bool(background)
+        if background:
+            if time.time() - b.bg_seen > 30:
+                launched = run(tools_dir / "start_firefox_background.ps1")
+                for _ in range(40):            # headless Firefox + web-ext take a little while the first time
+                    if time.time() - b.bg_seen < 10:
+                        break
+                    time.sleep(2)
+        elif time.time() - b.last_seen >= 30 and launch_firefox:
+            # tools/start_firefox.ps1 closes Firefox and reopens it on your normal profile with ApplyBot loaded
+            launched = run(tools_dir / "start_firefox.ps1")
+            time.sleep(20)
+        if b.queue and (not b.pages or background):   # restored queue, nothing open: start it
             resumed = b.open_jobs(list(b.queue))
-        return {"resumed": resumed, "launched_firefox": launched, "listening": f"127.0.0.1:{b.port}", "extension_folder": str(EXTENSION_DIR),
-                "extension_connected": time.time() - b.last_seen < 30,
+        return {"resumed": resumed, "launched_firefox": launched, "background": b.background,
+                "listening": f"127.0.0.1:{b.port}", "extension_folder": str(EXTENSION_DIR),
+                "extension_connected": time.time() - (b.bg_seen if background else b.last_seen) < 30,
                 "install": "Firefox: open about:debugging#/runtime/this-firefox -> Load Temporary Add-on -> pick "
                            "manifest.json in extension_folder. It stays until Firefox restarts."}
 
