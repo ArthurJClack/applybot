@@ -276,8 +276,8 @@
   }
 
   const HEARD_RE = /how did you (hear|learn|find)|where did you (hear|learn|find)|how did you first (hear|learn)|referral source|source of (application|referral)/i;
-  const HEARD_ALTS = ["Simplify", "Online job board", "Job board", "Job Board / Website", "Company website", "Careers website",
-    "Careers page", "Careers site", "Website", "Internet search", "Google job search", "Google", "Other"];
+  const HEARD_ALTS = ["Online job board", "Job board", "Job Board / Website", "Careers site", "Company website", "Careers website",
+    "Careers page", "Website", "Internet search", "Google job search", "Google", "Other"];
 
   async function setValue(key, value) {
     const f = fields.get(key);
@@ -318,6 +318,17 @@
           && await pickCombobox(el, "University of Washington")) return true;
       // "How did you hear about us?" lists differ everywhere: fall back to the closest honest choice
       if (HEARD_RE.test(f.label || "")) {
+        // read the whole list once (no typed filter), then take the first honest choice it offers
+        if (el.value) typeInto(el, "");
+        el.blur();
+        await sleep(150);
+        await openCombo(el);
+        await sleep(200);
+        const opts = comboOptions(el);
+        for (const alt of [value, ...HEARD_ALTS]) {
+          const hit = bestOption(opts, alt);
+          if (hit && await pickCombobox(el, hit.text)) return true;
+        }
         for (const alt of HEARD_ALTS) if (await pickCombobox(el, alt)) return true;
       }
       // Yes/No answers to work-authorization lists that spell the choices out
