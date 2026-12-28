@@ -277,7 +277,7 @@
 
   const HEARD_RE = /how did you (hear|learn|find)|where did you (hear|learn|find)|how did you first (hear|learn)|referral source|source of (application|referral)/i;
   const HEARD_ALTS = ["Simplify", "Online job board", "Job board", "Job Board / Website", "Company website", "Careers website",
-    "Careers page", "Website", "Internet search", "Google job search", "Google", "Other"];
+    "Careers page", "Careers site", "Website", "Internet search", "Google job search", "Google", "Other"];
 
   async function setValue(key, value) {
     const f = fields.get(key);
@@ -319,6 +319,22 @@
       // "How did you hear about us?" lists differ everywhere: fall back to the closest honest choice
       if (HEARD_RE.test(f.label || "")) {
         for (const alt of HEARD_ALTS) if (await pickCombobox(el, alt)) return true;
+      }
+      // Yes/No answers to work-authorization lists that spell the choices out
+      // ("I am authorized to work in the United States for any employer", "I will not require sponsorship")
+      const yes = /^yes$/i.test(clean(value)), no = /^no$/i.test(clean(value));
+      if ((yes || no) && /authori[sz]ed|eligible|sponsor|visa|legally/i.test(f.label || "")) {
+        await openCombo(el);
+        const opts = comboOptions(el);
+        const asksSponsor = /sponsor|visa/i.test(f.label || "");
+        const pick = opts.find((o) => {
+          const t = o.text || "";
+          if (asksSponsor) return no ? /\b(not|no|never|don'?t|do not|will not|won'?t)\b.*(require|need)|^no\b/i.test(t)
+                                     : /\b(will|do)\s+(require|need)|^yes\b/i.test(t) && !NEG_RE.test(t);
+          return yes ? /authori[sz]ed|eligible|^yes\b|citizen/i.test(t) && !NEG_RE.test(t) && !/present employer only|require|unknown/i.test(t)
+                     : NEG_RE.test(t) && /authori[sz]ed|eligible|^no\b/i.test(t);
+        });
+        if (pick && await pickCombobox(el, pick.text)) return true;
       }
       return false;
     }
